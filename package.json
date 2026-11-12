@@ -36,9 +36,9 @@
 		"release-channel": "node ./scripts/release-channel.js"
 	},
 	"devDependencies": {
-		"@directus/extensions": "^3.0.23",
-		"@directus/extensions-sdk": "^18.0.4",
-		"@directus/types": "^15.0.1",
+		"@directus/extensions": "^4.0.0",
+		"@directus/extensions-sdk": "^18.1.0",
+		"@directus/types": "^18.1.0",
 		"@types/keyv": "^4.2.0",
 		"@types/node": "^25.0.10",
 		"rollup-plugin-exclude-dependencies-from-bundle": "^1.1.24",
@@ -48,6 +48,8 @@
 		"glob": "^10.4.5"
 	},
 	"peerDependencies": {
-		"@directus/api": ">=36.0.0"
+		"@directus/api": ">=36.0.0",
+		"keyv": "^4.2.0",
+		"knex": "^3.1.0"
 	}
 }

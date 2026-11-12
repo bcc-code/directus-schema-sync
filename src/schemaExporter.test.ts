@@ -65,21 +65,17 @@ const logger = {
 } as any;
 
 describe('SchemaExporter hashing', () => {
-	const originalCwd = process.cwd();
 	let root: string;
 	let dataDir: string;
 
 	beforeEach(async () => {
 		root = await mkdtemp(join(tmpdir(), 'schema-sync-schema-'));
-		dataDir = join(root, 'schema-sync', 'data');
+		dataDir = join(root, 'data');
 		await mkdir(dataDir, { recursive: true });
-		// ExportHelper resolves the data dir from the working directory
-		process.chdir(root);
 		logs.length = 0;
 	});
 
 	afterEach(async () => {
-		process.chdir(originalCwd);
 		await rm(root, { recursive: true, force: true });
 	});
 
@@ -88,7 +84,7 @@ describe('SchemaExporter hashing', () => {
 	for (const split of [true, false]) {
 		it(`hash is a no-op right after an export (split=${split})`, async () => {
 			const { getSchemaService } = fakeSchemaService(() => dbSnapshot());
-			const exporter = new SchemaExporter(getSchemaService, logger, { split, safe: false });
+			const exporter = new SchemaExporter(getSchemaService, logger, { path: root, split, safe: false });
 			await exporter.export();
 			const exported = await readFile(join(dataDir, 'schema.json'), 'utf8');
 
@@ -100,7 +96,7 @@ describe('SchemaExporter hashing', () => {
 	it('import sees an unchanged DB as up-to-date, also on Postgres where the export hook rewrites defaults', async () => {
 		for (const vendor of ['sqlite', 'postgres']) {
 			const { getSchemaService, calls } = fakeSchemaService(() => dbSnapshot(vendor));
-			const exporter = new SchemaExporter(getSchemaService, logger, { split: true, safe: false });
+			const exporter = new SchemaExporter(getSchemaService, logger, { path: root, split: true, safe: false });
 			await exporter.export();
 			await exporter.load();
 			assert.strictEqual(calls.diff, 0, vendor);
@@ -110,7 +106,7 @@ describe('SchemaExporter hashing', () => {
 
 	it('force diffs the schema even when it is up-to-date', async () => {
 		const { getSchemaService, calls } = fakeSchemaService(() => dbSnapshot());
-		const exporter = new SchemaExporter(getSchemaService, logger, { split: true, safe: false });
+		const exporter = new SchemaExporter(getSchemaService, logger, { path: root, split: true, safe: false });
 		await exporter.export();
 		await exporter.load(false, true);
 		assert.strictEqual(calls.diff, 1);
@@ -118,7 +114,7 @@ describe('SchemaExporter hashing', () => {
 
 	it('updates the stored hash after a schema file was edited by hand', async () => {
 		const { getSchemaService } = fakeSchemaService(() => dbSnapshot());
-		const exporter = new SchemaExporter(getSchemaService, logger, { split: true, safe: false });
+		const exporter = new SchemaExporter(getSchemaService, logger, { path: root, split: true, safe: false });
 		await exporter.export();
 		const before = await readSchemaJson();
 
@@ -137,7 +133,7 @@ describe('SchemaExporter hashing', () => {
 
 	it('imports hand-edited schema files even when the stored hash was not updated', async () => {
 		const { getSchemaService, calls } = fakeSchemaService(() => dbSnapshot());
-		const exporter = new SchemaExporter(getSchemaService, logger, { split: true, safe: false });
+		const exporter = new SchemaExporter(getSchemaService, logger, { path: root, split: true, safe: false });
 		await exporter.export();
 
 		const articlesPath = join(dataDir, 'schema', 'articles.json');
@@ -154,6 +150,7 @@ describe('SchemaExporter hashing', () => {
 		const { snapshot, hash } = { snapshot: dbSnapshot(), hash: 'stale' };
 		await writeFile(join(dataDir, 'schema.json'), JSON.stringify({ snapshot, hash }, null, 2));
 		const exporter = new SchemaExporter(fakeSchemaService(() => dbSnapshot()).getSchemaService, logger, {
+			path: root,
 			split: false,
 			safe: false,
 		});

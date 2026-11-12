@@ -1,5 +1,9 @@
 # Schema Sync for Directus
 
+### Changes in this fork :
+* Add SCHEMA_SYNC_PATH environment variable allowing to specify/customize the path to schema-sync. By default : (Directus root)/schema-sync
+
+
 The better way to sync your Directus schema, **configuration** and selected **data** between environments.
 
 Splits the schema file into multiple files once per collection, for easier management in git and working with the schema files in general.
@@ -60,7 +64,7 @@ volumes:
 (re)Build and run your container.
 
 Once it is running, run the following command (from host) to install the extension's columns in the database and add the config folder.
-	
+
  	Replace the `my-directus` with the name of your service running directus if it is different
 
 ```bash
@@ -144,6 +148,7 @@ onImport: async (item, itemsSrv) => {
 | Variable | Description | Default |
 | -------- | ----------- | ------- |
 | `SCHEMA_SYNC` | Set to automatically do **IMPORT**, **LAZY_IMPORT**, **EXPORT** or **BOTH**. `LAZY_IMPORT` imports in the background after start-up, so the schema may be outdated for the first requests, see [Lazy import](#lazy-import) | `null` |
+| `SCHEMA_SYNC_PATH` | Path to the `schema-sync` folder | (Directus root)/schema-sync |
 | `SCHEMA_SYNC_CONFIG` | (optional) An additional config file to use in addition, eg. `test_config.js` | `null` |
 | `SCHEMA_SYNC_SPLIT` | (optional) Splits the schema file into multiple files once per collection | `true` |
 | `SCHEMA_SYNC_SAFE` | (optional) Safe mode for schema import. Filters destructive diff operations (deletes), so project-specific collections/fields/relations are not removed. | `false` |
@@ -173,7 +178,7 @@ By default the schema is skipped when the schema files hash the same as the data
 Update the `schema-sync/directus_config.js` file with the following:
 
 Replace `directus_roles`
-Add `directus_policies` 
+Add `directus_policies`
 Replace `directus_permissions`
 Add `directus_access`
 

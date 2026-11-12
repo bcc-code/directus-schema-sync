@@ -6,15 +6,17 @@ import { condenseAction } from './condenseAction';
 import { copyConfig } from './copyConfig';
 import { ExportManager } from './exportManager';
 import { runImport } from './importRunner';
+import { MetaExporter } from './metaExporter.js';
 import { SchemaExporter } from './schemaExporter';
 import type { ExportCollectionConfig, IGetItemsService, IItemsService } from './types';
 import { UpdateManager } from './updateManager';
-import { ADMIN_ACCOUNTABILITY, ExportHelper, ensureLicenseInitialized, nodeImport } from './utils';
+import { ADMIN_ACCOUNTABILITY, ensureLicenseInitialized, nodeImport } from './utils';
 
 const registerHook: HookConfig = async ({ action, init }, { env, services, database, getSchema, logger }) => {
 	const { SchemaService, ItemsService } = services;
 
-	const schemaOptions = {
+	const schemaExportOptions = {
+		path: env.SCHEMA_SYNC_PATH,
 		split: typeof env.SCHEMA_SYNC_SPLIT === 'boolean' ? env.SCHEMA_SYNC_SPLIT : true,
 		safe: !!env.SCHEMA_SYNC_SAFE,
 	};
@@ -41,21 +43,22 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 
 	// We need to do this in async in order to load the config files
 	let _exportManager: ExportManager;
+	const metaExporter = new MetaExporter(env.SCHEMA_SYNC_PATH);
 
 	const createExportManager = async (dataOnly = false) => {
-		const exportMng = new ExportManager(logger, clearAdminSchema);
+		const exportMng = new ExportManager(env.SCHEMA_SYNC_PATH, logger, clearAdminSchema);
 
 		if (!dataOnly) {
 			exportMng.addExporter({
 				watch: ['collections', 'fields', 'relations'],
-				exporter: new SchemaExporter(getSchemaService, logger, schemaOptions),
+				exporter: new SchemaExporter(getSchemaService, logger, schemaExportOptions),
 			});
 		}
 
-		const { syncDirectusCollections } = (await nodeImport(ExportHelper.schemaDir, 'directus_config.js')) as {
+		const { syncDirectusCollections } = (await nodeImport(metaExporter.schemaDir, 'directus_config.js')) as {
 			syncDirectusCollections: ExportCollectionConfig;
 		};
-		const { syncCustomCollections } = (await nodeImport(ExportHelper.schemaDir, 'config.js')) as {
+		const { syncCustomCollections } = (await nodeImport(metaExporter.schemaDir, 'config.js')) as {
 			syncCustomCollections: ExportCollectionConfig;
 		};
 		exportMng.addCollectionExporter(syncDirectusCollections, getItemsService);
@@ -63,7 +66,7 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 
 		// Additional config
 		if (env.SCHEMA_SYNC_CONFIG) {
-			const { syncCustomCollections } = (await nodeImport(ExportHelper.schemaDir, env.SCHEMA_SYNC_CONFIG)) as {
+			const { syncCustomCollections } = (await nodeImport(metaExporter.schemaDir, env.SCHEMA_SYNC_CONFIG)) as {
 				syncCustomCollections: ExportCollectionConfig;
 			};
 			if (syncCustomCollections) {
@@ -75,7 +78,7 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 
 		return exportMng;
 	}
-		
+
 	const exportManager = async (dataOnly = false) => {
 		if (dataOnly && env.SCHEMA_SYNC_DATA_ONLY !== true) {
 			return await createExportManager(true);
@@ -89,7 +92,7 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 	};
 
 	const updateMeta = condenseAction(async (saveToDb = true) => {
-		const meta = await ExportHelper.updateExportMeta();
+		const meta = await metaExporter.updateExportMeta();
 		if (saveToDb && meta) {
 			const lock = await updateManager.lockForUpdates(meta.hash, meta.ts);
 			if (lock.success) {
@@ -122,7 +125,7 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 			{
 				logger,
 				updateManager,
-				getExportMeta: () => ExportHelper.getExportMeta(),
+				getExportMeta: () => metaExporter.getExportMeta(),
 				load: async () => {
 					const expMng = await exportManager();
 					await expMng.loadAll(!!env.SCHEMA_SYNC_MERGE);
@@ -166,7 +169,7 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 				const exportSchema = new SchemaExporter(
 					getSchemaService,
 					logger,
-					args && 'split' in args ? args : schemaOptions
+					args && 'split' in args ? args : schemaExportOptions
 				);
 				await exportSchema.export();
 
@@ -182,12 +185,12 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 			.option('-f, --force', 'Diff and apply the schema even when it seems up-to-date')
 			.action(async ({ force }: { force?: boolean }) => {
 				logger.info('Importing schema...');
-				const meta = await ExportHelper.getExportMeta();
+				const meta = await metaExporter.getExportMeta();
 				if (!meta) return logger.info('Nothing exported yet it seems');
 
 				// CLI does not start the full app, so load entitlements before schema apply
 				await ensureLicenseInitialized();
-				const exportSchema = new SchemaExporter(getSchemaService, logger, schemaOptions);
+				const exportSchema = new SchemaExporter(getSchemaService, logger, schemaExportOptions);
 				await exportSchema.load(false, force);
 
 				await updateManager.forceCommitUpdates(meta.hash, meta.ts);
@@ -239,7 +242,7 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 			.option('-f, --force', 'Diff and apply the schema even when it seems up-to-date')
 			.action(async ({ merge, data, force }: { merge: boolean; data: boolean; force?: boolean }) => {
 				try {
-					logger.info(`Importing everything from: ${ExportHelper.dataDir}`);
+					logger.info(`Importing everything from: ${metaExporter.dataDir}`);
 					// CLI does not start the full app, so load entitlements before mutations
 					await ensureLicenseInitialized();
 					const expMng = await exportManager(data);
@@ -263,7 +266,7 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 			.description('Export the schema and all data as configured from DB to file')
 			.action(async () => {
 				try {
-					logger.info(`Exporting everything to: ${ExportHelper.dataDir}`);
+					logger.info(`Exporting everything to: ${metaExporter.dataDir}`);
 					const expMng = await exportManager();
 					await expMng.exportAll();
 

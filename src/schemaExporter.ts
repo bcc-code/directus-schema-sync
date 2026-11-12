@@ -12,8 +12,9 @@ import { glob } from 'glob';
 import { condenseAction } from './condenseAction.js';
 import { exportHook } from './schemaExporterHooks.js';
 import { computeSchemaHash } from './schemaHash.js';
+import { MetaExporter } from './metaExporter.js';
 import type { IExporter } from './types';
-import { ensureLicenseInitialized, ExportHelper } from './utils.js';
+import { ensureLicenseInitialized, fileExists } from './utils.js';
 
 /**
  * Removes all destructive (DELETE) operations from a schema diff.
@@ -44,6 +45,7 @@ function filterNonDestructive(diff: SnapshotDiff): SnapshotDiff {
 }
 
 export class SchemaExporter implements IExporter {
+	protected _exportMeta: MetaExporter;
 	protected _filePath: string;
 	protected _exportHandler = condenseAction(() => this.createAndSaveSnapshot());
 
@@ -51,14 +53,15 @@ export class SchemaExporter implements IExporter {
 	constructor(
 		protected getSchemaService: () => Promise<InstanceType<ExtensionsServices['SchemaService']>>,
 		protected logger: ApiExtensionContext['logger'],
-		protected options = { split: true, safe: false }
+		protected options = { path: undefined as string | undefined, split: true, safe: false }
 	) {
-		this._filePath = `${ExportHelper.dataDir}/schema.json`;
+		this._exportMeta = new MetaExporter(options.path);
+		this._filePath = `${this._exportMeta.dataDir}/schema.json`;
 	}
 
 	protected ensureSchemaFilesDir = async () => {
-		if (!(await ExportHelper.fileExists(`${ExportHelper.dataDir}/schema`))) {
-			await mkdir(`${ExportHelper.dataDir}/schema`, { recursive: true });
+		if (!(await fileExists(`${this._exportMeta.dataDir}/schema`))) {
+			await mkdir(`${this._exportMeta.dataDir}/schema`, { recursive: true });
 		} else {
 			// Clean up old schema files
 			const files = await glob(this.schemaFilesPath('*'));
@@ -67,7 +70,7 @@ export class SchemaExporter implements IExporter {
 	};
 
 	protected schemaFilesPath(collection: string) {
-		return `${ExportHelper.dataDir}/schema/${collection}.json`;
+		return `${this._exportMeta.dataDir}/schema/${collection}.json`;
 	}
 
 	get name() {

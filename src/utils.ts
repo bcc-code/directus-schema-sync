@@ -1,6 +1,5 @@
 import type { Accountability } from '@directus/types';
-import { createHash } from 'crypto';
-import { access, readFile, readdir, writeFile } from 'fs/promises';
+import { access } from 'fs/promises';
 import { resolve } from 'path';
 import { pathToFileURL } from 'url';
 
@@ -47,95 +46,17 @@ export async function ensureLicenseInitialized(): Promise<void> {
 	return licenseInitializePromise;
 }
 
-export class ExportHelper {
-	static get schemaDir() {
-		return resolve(process.cwd(), 'schema-sync');
+export async function fileExists(path: string) {
+	try {
+		await access(path);
+		return true;
+	} catch {
+		return false;
 	}
+}
 
-	static get dataDir() {
-		return resolve(ExportHelper.schemaDir, 'data');
-	}
-
-	static get hashFile() {
-		return resolve(ExportHelper.schemaDir, 'hash.txt');
-	}
-
-	static utcTS(isoTimestamp: string = new Date().toISOString()) {
-		return isoTimestamp.replace('T', ' ').replace(/\.\d*Z/, '');
-	}
-
-	/**
-	 * Collect every `.json` file under dataDir (including nested schema/ and grouped dirs),
-	 * with stable sorted relative paths.
-	 */
-	static async listDataJsonFiles(dataDir: string = ExportHelper.dataDir): Promise<string[]> {
-		const entries = await readdir(dataDir, { recursive: true });
-		return entries
-			.map(file => file.toString().replace(/\\/g, '/'))
-			.filter(file => file.endsWith('.json'))
-			.sort();
-	}
-
-	static async computeDataHash(dataDir: string = ExportHelper.dataDir): Promise<string> {
-		const hasher = createHash('sha256');
-		const files = await ExportHelper.listDataJsonFiles(dataDir);
-		for (const file of files) {
-			hasher.update(file);
-			const json = await readFile(resolve(dataDir, file), { encoding: 'utf8' });
-			hasher.update(json);
-		}
-		return hasher.digest('hex');
-	}
-
-	static async updateExportMeta() {
-		const hash = await ExportHelper.computeDataHash();
-
-		const { hash: previousHash } = await ExportHelper.getExportMeta() || {};
-
-		// Only update hash file if it has changed
-		if (hash === previousHash) return false;
-
-		const ts = ExportHelper.utcTS();
-		const txt = hash + '@' + ts;
-
-		await writeFile(this.hashFile, txt);
-		return {
-			hash,
-			ts,
-		};
-	}
-
-	static async fileExists(path: string) {
-		try {
-			await access(path);
-			return true;
-		} catch {
-			return false;
-		}
-	}
-
-	static async getExportMeta() {
-		try {
-			const content = await readFile(this.hashFile, { encoding: 'utf8' });
-			return ExportHelper.parseExportMeta(content);
-		} catch {
-			// ignore
-		}
-		return null;
-	}
-
-	/** Parse `hash@ts` content of hash.txt, ignoring surrounding whitespace (eg. a trailing newline added by an editor or git). */
-	static parseExportMeta(content: string) {
-		const [hash, ts] = content.trim().split('@').map(part => part.trim());
-
-		if (hash && ts && new Date(ts).toString() !== 'Invalid Date') {
-			return {
-				hash,
-				ts,
-			};
-		}
-		return null;
-	}
+export function utcTS(isoTimestamp: string = new Date().toISOString()) {
+    return isoTimestamp.replace('T', ' ').replace(/\.\d*Z/, '');
 }
 
 export function deepEqual(obj1: any, obj2: any): boolean {

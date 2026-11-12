@@ -23,7 +23,7 @@ describe('ExportManager', () => {
 			},
 		};
 
-		const manager = new ExportManager(console as any, () => {
+		const manager = new ExportManager('./schema-sync', console as any, () => {
 			schemaCacheCleared = true;
 		});
 		manager.addExporter({ watch: [], exporter: schemaExporter });
@@ -48,7 +48,7 @@ describe('ExportManager', () => {
 			},
 		};
 
-		const manager = new ExportManager(console as any, () => {
+		const manager = new ExportManager('./schema-sync', console as any, () => {
 			schemaCacheCleared = true;
 		});
 		manager.addExporter({ watch: [], exporter: collectionExporter });

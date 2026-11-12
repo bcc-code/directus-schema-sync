@@ -4,7 +4,8 @@ import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { glob } from 'glob';
 import { condenseAction } from './condenseAction.js';
 import type { CollectionExporterOptions, IExporter, IGetItemsService, IItemsService, ToUpdateItemDiff } from './types';
-import { ExportHelper, getDiff, sortObject } from './utils.js';
+import { MetaExporter } from './metaExporter.js';
+import { getDiff, sortObject, fileExists } from './utils.js';
 
 type PARTIAL_CONFIG = { count: number; groupedBy: string[]; partial: true };
 
@@ -20,6 +21,7 @@ const DEFAULT_COLLECTION_EXPORTER_OPTIONS: CollectionExporterOptions = {
 class CollectionExporter implements IExporter {
 	protected _itemsService?: IItemsService;
 	protected _getService: () => Promise<IItemsService>;
+	protected _exportMeta: MetaExporter;
 	protected collection: string;
 
 	protected options: CollectionExporterOptions;
@@ -46,13 +48,14 @@ class CollectionExporter implements IExporter {
 
 		this.collection = collectionName;
 
+		this._exportMeta = new MetaExporter(options.path);
 		const fileName = this.options.prefix ? `${this.options.prefix}_${collectionName}` : collectionName;
-		this.filePath = `${ExportHelper.dataDir}/${fileName}.json`;
+		this.filePath = `${this._exportMeta.dataDir}/${fileName}.json`;
 	}
 
 	protected ensureCollectionGroupDir = async () => {
-		if (!(await ExportHelper.fileExists(`${ExportHelper.dataDir}/${this.collection}`))) {
-			await mkdir(`${ExportHelper.dataDir}/${this.collection}`, { recursive: true });
+		if (!(await fileExists(`${this._exportMeta.dataDir}/${this.collection}`))) {
+			await mkdir(`${this._exportMeta.dataDir}/${this.collection}`, { recursive: true });
 		} else {
 			// Clean up old files
 			const files = await glob(this.groupedFilesPath('*'));
@@ -73,7 +76,7 @@ class CollectionExporter implements IExporter {
 
 	protected groupedFilesPath(fileName: string) {
 		fileName = `${this.options.prefix || '_'}_${fileName}`;
-		return `${ExportHelper.dataDir}/${this.collection}/${fileName}.json`;
+		return `${this._exportMeta.dataDir}/${this.collection}/${fileName}.json`;
 	}
 
 	get name() {
@@ -108,7 +111,7 @@ class CollectionExporter implements IExporter {
 			throw new Error(`Collection ${this.name} has invalid JSON: ${json}`);
 		}
 
-		return await this.loadGroupedItems(parsedJSON, merge);		
+		return await this.loadGroupedItems(parsedJSON, merge);
 	}
 
 	protected exportCollectionToFile = async () => {
@@ -219,7 +222,7 @@ class CollectionExporter implements IExporter {
 			return items.reduce((map, item) => {
 				const key = this.itemGroupFilename(item);
 				map[key] ||= [];
-				map[key].push(item);	
+				map[key].push(item);
 				return map;
 			}, {} as Record<string, Array<Item>>);
 		}
