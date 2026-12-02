@@ -34,6 +34,8 @@
 		"src/dialects/postgres/utils.test.ts",
 		"src/exportManager.ts",
 		"src/exportManager.test.ts",
+		"src/exportedNotifier.ts",
+		"src/exportedNotifier.test.ts",
 		"src/updateManager.ts",
 		"src/updateManager.test.ts",
 		"src/importRunner.ts",
