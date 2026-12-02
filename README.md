@@ -83,7 +83,7 @@ docker compose exec -it my-directus npx directus schema-sync install --force
 
 View and edit the schema-sync/*_config.js_ file to include the collections you want to sync.
 
-To automatically import and export the schema and data, set the `SCHEMA_SYNC` environment variable to `IMPORT`, `LAZY_IMPORT`, `EXPORT` or `BOTH`.
+To automatically import and export the schema and data, set the `SCHEMA_SYNC` environment variable to `IMPORT`, `LAZY_IMPORT`, `EXPORT`, `BOTH` or `LAZY_BOTH`.
 In production it is advised to set `SCHEMA_SYNC` to `IMPORT` (or `LAZY_IMPORT`, see below) and in local development to `BOTH`.
 
 Note: This extension will not work if there is no row in the `directus_settings` database table. To avoid this happening, make sure `PROJECT_NAME` configuration variable is set when Directus is first time installed into the database. Alternatively, if Directus is already installed, just manually create a row in `directus_settings`, if one is not already there, with whatever project name you want and keep everything else to defaults.
@@ -101,6 +101,34 @@ How it behaves with multiple instances/containers:
  - Once the import finishes, Directus' caches are flushed and every instance is told the schema changed and to reload its flows. Other instances only hear about this when Redis is configured (`REDIS` or `REDIS_*`, plus `CACHE_STORE=redis` when caching is enabled), which Directus already requires when running more than one instance.
  - If the import fails, the lock is released and the next start tries again.
  - Look for `Schema sync: import finished in …ms` in the logs to see when the instance is up to date.
+
+### Exporting from a deployed environment
+
+`SCHEMA_SYNC=LAZY_BOTH` imports like `LAZY_IMPORT`, and once the import is done it exports changes made in the admin to the files, like `BOTH`. Use it to get changes made in a deployed environment back into the repository, e.g. with another extension that commits the files (see [After an export](#after-an-export)).
+
+Unlike `BOTH`, its exports don't mark the database as imported (`mv_hash`/`mv_ts`). So the next deployment still imports its files, also when they were exported before the change in the admin.
+
+The files are written to the instance's own disk. With several instances, or after a restart, the files of an instance only show the changes it exported itself, until the full export described below.
+
+### After an export
+
+When exporting (`EXPORT`, `BOTH` or `LAZY_BOTH`), changes are exported to their files right away. Once nothing has changed for 5 seconds, everything is exported again, so all files match the database also for changes another instance made, `hash.txt` is updated, and the action `schema-sync.exported` is emitted with:
+
+| Key | Value |
+| --- | ----- |
+| `hash` | The hash written to `hash.txt` |
+| `ts` | The timestamp written to `hash.txt` |
+| `schemaDir` | Absolute path of the `schema-sync` folder, with `hash.txt` and `data/` |
+
+```js
+export default ({ action }) => {
+	action('schema-sync.exported', async ({ hash, schemaDir }) => {
+		// e.g. commit the files in schemaDir and open a pull request
+	});
+};
+```
+
+The action is emitted on the instance where the change was made.
 
 ### Tips
 
@@ -143,7 +171,7 @@ onImport: async (item, itemsSrv) => {
 
 | Variable | Description | Default |
 | -------- | ----------- | ------- |
-| `SCHEMA_SYNC` | Set to automatically do **IMPORT**, **LAZY_IMPORT**, **EXPORT** or **BOTH**. `LAZY_IMPORT` imports in the background after start-up, so the schema may be outdated for the first requests, see [Lazy import](#lazy-import) | `null` |
+| `SCHEMA_SYNC` | Set to automatically do **IMPORT**, **LAZY_IMPORT**, **EXPORT**, **BOTH** or **LAZY_BOTH**. `LAZY_IMPORT` imports in the background after start-up, so the schema may be outdated for the first requests, see [Lazy import](#lazy-import). `LAZY_BOTH` also exports afterwards, see [Exporting from a deployed environment](#exporting-from-a-deployed-environment) | `null` |
 | `SCHEMA_SYNC_CONFIG` | (optional) An additional config file to use in addition, eg. `test_config.js` | `null` |
 | `SCHEMA_SYNC_SPLIT` | (optional) Splits the schema file into multiple files once per collection | `true` |
 | `SCHEMA_SYNC_SAFE` | (optional) Safe mode for schema import. Filters destructive diff operations (deletes), so project-specific collections/fields/relations are not removed. | `false` |

@@ -1,3 +1,8 @@
+# Unreleased
+
+  - **Added** `SCHEMA_SYNC=LAZY_BOTH`: imports in the background like `LAZY_IMPORT`, then exports changes made in the admin. Its exports don't mark the database as imported, so the next deployment still imports its files. See [Exporting from a deployed environment](README.md#exporting-from-a-deployed-environment).
+  - **Added** The action `schema-sync.exported`, emitted 5 seconds after the last change once everything is exported again and `hash.txt` is updated, with `hash`, `ts` and `schemaDir`. Lets another extension use the exported files, e.g. commit them. See [After an export](README.md#after-an-export).
+
 # Version 4.2.0
 
   - **Added** `SCHEMA_SYNC=LAZY_IMPORT`, which imports in the background once the server is listening instead of delaying start-up. **The schema and data may be outdated for the first requests**, see [Lazy import](README.md#lazy-import).

@@ -5,13 +5,17 @@ import type { SchemaOverview } from '@directus/types';
 import { condenseAction } from './condenseAction';
 import { copyConfig } from './copyConfig';
 import { ExportManager } from './exportManager';
+import { createExportedNotifier, EXPORTED_EVENT } from './exportedNotifier';
 import { runImport } from './importRunner';
 import { SchemaExporter } from './schemaExporter';
 import type { ExportCollectionConfig, IGetItemsService, IItemsService } from './types';
 import { UpdateManager } from './updateManager';
 import { ADMIN_ACCOUNTABILITY, ExportHelper, ensureLicenseInitialized, nodeImport } from './utils';
 
-const registerHook: HookConfig = async ({ action, init }, { env, services, database, getSchema, logger }) => {
+/** How long to wait after the last change before exporting everything and emitting `schema-sync.exported` */
+const EXPORTED_DELAY_MS = 5000;
+
+const registerHook: HookConfig = async ({ action, init }, { env, services, database, getSchema, logger, emitter }) => {
 	const { SchemaService, ItemsService } = services;
 
 	const schemaOptions = {
@@ -88,7 +92,7 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 		return _exportManager;
 	};
 
-	const updateMeta = condenseAction(async (saveToDb = true) => {
+	const writeMeta = async (saveToDb = true) => {
 		const meta = await ExportHelper.updateExportMeta();
 		if (saveToDb && meta) {
 			const lock = await updateManager.lockForUpdates(meta.hash, meta.ts);
@@ -96,11 +100,33 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 				await updateManager.commitUpdates();
 			}
 		}
-	});
+	};
+	const updateMeta = condenseAction(writeMeta);
+
+	// With LAZY_BOTH the exports don't mark the database as imported, so the next deployment still imports its files
+	const saveExportsToDb = env.SCHEMA_SYNC !== 'LAZY_BOTH';
 
 	function attachExporters() {
-		if (env.SCHEMA_SYNC === 'BOTH' || env.SCHEMA_SYNC === 'EXPORT') {
-			exportManager().then(expMng => expMng.attachAllWatchers(action, updateMeta));
+		if (env.SCHEMA_SYNC === 'BOTH' || env.SCHEMA_SYNC === 'EXPORT' || env.SCHEMA_SYNC === 'LAZY_BOTH') {
+			const notifyExported = createExportedNotifier(
+				{
+					exportAll: async () => (await exportManager()).exportAll(),
+					updateMeta: () => writeMeta(saveExportsToDb),
+					getExportMeta: () => ExportHelper.getExportMeta(),
+					emit: payload =>
+						emitter.emitAction(EXPORTED_EVENT, payload, { database, schema: null, accountability: null }),
+					schemaDir: ExportHelper.schemaDir,
+					logger,
+				},
+				EXPORTED_DELAY_MS
+			);
+
+			exportManager().then(expMng =>
+				expMng.attachAllWatchers(action, async () => {
+					await updateMeta(saveExportsToDb);
+					notifyExported();
+				})
+			);
 		}
 	}
 
@@ -142,10 +168,14 @@ const registerHook: HookConfig = async ({ action, init }, { env, services, datab
 				attachExporters();
 			}
 		});
-	} else if (env.SCHEMA_SYNC === 'LAZY_IMPORT') {
+	} else if (env.SCHEMA_SYNC === 'LAZY_IMPORT' || env.SCHEMA_SYNC === 'LAZY_BOTH') {
 		// Runs once the server is listening, requests are served from the old schema/data until it's done
-		logger.info('Schema sync (LAZY_IMPORT): import will run in the background once the server has started');
-		action('server.start', () => importFromFiles());
+		logger.info(`Schema sync (${env.SCHEMA_SYNC}): import will run in the background once the server has started`);
+		action('server.start', async () => {
+			await importFromFiles();
+			// After the import, so the imported changes aren't exported again
+			attachExporters();
+		});
 	} else {
 		attachExporters();
 	}
